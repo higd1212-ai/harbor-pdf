@@ -34,7 +34,10 @@ pub(crate) fn draw_appearance(doc: &mut Document, r: ObjRef) -> Result<(), Annot
     let d = annot_dict(doc, r);
     let subtype = String::from_utf8_lossy(d.name(b"Subtype").unwrap_or_default()).into_owned();
     let Some(stream) = build_appearance(doc, &d) else { return Err(AnnotError::Unsupported(subtype)) };
-    apply_appearance(doc, r, &d, stream)
+    if let Some(stream) = appearance::build_hangul_free_text(doc, &d) {
+        return apply_appearance(doc, r, &d, stream, true);
+    }
+    apply_appearance(doc, r, &d, stream, false)
 }
 
 /// Draw the appearance for an annotation dictionary: the expensive half of [`set_appearance`].
@@ -57,9 +60,9 @@ fn build_appearance(doc: &Document, d: &Dict) -> Option<Stream> {
 }
 
 /// Store a built appearance on the annotation: the cheap half of [`set_appearance`].
-fn apply_appearance(doc: &mut Document, r: ObjRef, d: &Dict, stream: Stream) -> Result<(), AnnotError> {
+fn apply_appearance(doc: &mut Document, r: ObjRef, d: &Dict, stream: Stream, embedded: bool) -> Result<(), AnnotError> {
     // Characters the standard fonts can't draw came out as `?`: mark the annotation with the first.
-    let missing = appearance::undrawable_text(d).map(|(_, c)| c);
+    let missing = if embedded { None } else { appearance::undrawable_text(d).map(|(_, c)| c) };
     let ap = doc.add(Object::Stream(stream));
     // A copy (a shared /AP is left alone) that keeps unknown entries; the old down and rollover
     // appearances would show the previous look on press or hover, so they go with the old /N.
@@ -84,6 +87,11 @@ fn apply_appearance(doc: &mut Document, r: ObjRef, d: &Dict, stream: Stream) -> 
             d.set(b"Rect".to_vec(), num_array(&rect));
         }
         d.remove(b"AS");
+        if embedded {
+            d.set(appearance::EMBEDDED_FREE_TEXT.to_vec(), Object::Bool(true));
+        } else {
+            d.remove(appearance::EMBEDDED_FREE_TEXT);
+        }
         pdfcraft_fonts::set_undrawn_mark(d, missing);
     })?;
     Ok(())
@@ -178,7 +186,7 @@ pub fn with_missing_appearances_cached(doc: &Document, cache: &mut AppearanceCac
             }
             if let Some(stream) = cache.get(r) {
                 // Fails only when `r` isn't a dictionary, which the cached build ruled out.
-                apply_appearance(copy.get_or_insert_with(|| doc.clone()), r, &d, stream).ok();
+                apply_appearance(copy.get_or_insert_with(|| doc.clone()), r, &d, stream, false).ok();
                 continue;
             }
             // Another program's stamp gets a drawing for display only (ISO 32000-2 Table 184). Its
@@ -191,7 +199,7 @@ pub fn with_missing_appearances_cached(doc: &Document, cache: &mut AppearanceCac
             let Some(stream) = build_appearance(doc, &d).or_else(other_stamp) else { continue };
             cache.insert(r, &stream);
             // Fails only when `r` isn't a dictionary, which the build just ruled out.
-            apply_appearance(copy.get_or_insert_with(|| doc.clone()), r, &d, stream).ok();
+            apply_appearance(copy.get_or_insert_with(|| doc.clone()), r, &d, stream, false).ok();
         }
     }
     copy

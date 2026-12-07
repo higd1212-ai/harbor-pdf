@@ -1,0 +1,74 @@
+name: Build Harbor PDF Windows test version
+on:
+  push:
+    branches: [harbor-preview2-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+      CRAFT_FONTS_REQUIRED: '1'
+      CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
+      CRAFT_I18N_REQUIRED: '1'
+      PDFCRAFT_REQUIRE_WINRES: '1'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      PDFCRAFT_BUILD_LABEL: ctrl-f.korean
+    steps:
+      - name: Check out Harbor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out font assets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+          persist-credentials: false
+      - name: Check out translations
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-i18n
+          ref: dfbe955b1ba4aa84bb34c80c45b9d917e8da4704
+          path: craft-i18n
+          persist-credentials: false
+      - name: Build portable executable and test Korean annotations
+        shell: pwsh
+        run: |
+          $font = Join-Path $env:CRAFT_FONTS_DIR 'fonts/nanum-gothic/NanumGothic-Regular.ttf'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $font).Hash
+          if ($hash -ne '76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31') {
+            throw 'The pinned NanumGothic font is missing or unexpected'
+          }
+          cargo +stable build --release --locked --target x86_64-pc-windows-msvc -p pdfcraft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable test --release --locked -p pdfcraft-annot hangul_free_text_embeds_a_font_and_survives_restyling_after_reopening
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path portable | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/pdfcraft.exe portable/Harbor-PDF.exe
+          Set-Content portable/portable.txt 'Harbor PDF portable mode'
+          Copy-Item LICENSE-APACHE,LICENSE-MIT,NOTICE portable/
+          Copy-Item assets/app-icon/LICENSE-document.txt,ATTRIBUTION.md portable/
+          New-Item -ItemType Directory -Path portable/font-licenses | Out-Null
+          . ./packaging/windows/font-notices.ps1
+          foreach ($ofl in @(Get-CraftFontNotices $env:CRAFT_FONTS_DIR $true)) {
+            Copy-Item -LiteralPath $ofl.FullName -Destination (Join-Path 'portable/font-licenses' "OFL-$($ofl.Directory.Name).txt")
+          }
+          Copy-Item assets/fonts/OFL-*.txt portable/font-licenses/
+          Set-Content portable/BUILD-NOTES.txt 'Unofficial Harbor PDF Preview 2 test build. Changes: Ctrl+F selects the search term, and PDF FreeText annotations embed a Korean font. Source: https://github.com/higd1212-ai/harbor-pdf/tree/harbor-preview2-test'
+          $models = Join-Path $PWD 'portable/models'
+          cargo +stable xtask models $models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload portable build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harbor-pdf-preview2-windows-x64-portable
+          path: portable/
+          if-no-files-found: error
+          retention-days: 7

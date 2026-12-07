@@ -40,6 +40,17 @@ pub(super) enum Follow {
 }
 
 impl Find {
+    pub(crate) fn focus_input(&mut self, ui: &egui::Ui, id: egui::Id) {
+        if !std::mem::take(&mut self.focus) {
+            return;
+        }
+        let ctx = ui.ctx();
+        ui.memory_mut(|memory| memory.request_focus(id));
+        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&self.query)));
+        egui::TextEdit::store_state(ctx, id, state);
+    }
+
     /// The first match at or after `page`, or the first match when none follows (the search
     /// wraps round the document).
     pub(super) fn first_at_or_after(&self, page: usize) -> Option<usize> {
@@ -228,16 +239,14 @@ pub(super) fn find_bar(view: &mut DocView, pages: usize, area: Rect, ui: &mut eg
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.add(icons::image("search", 16.0, t.text_muted));
+                        let input_id = egui::Id::unique("find-input");
+                        find.focus_input(ui, input_id);
                         let edit = egui::TextEdit::singleline(&mut find.query)
-                            .id(egui::Id::unique("find-input"))
+                            .id(input_id)
                             .hint_text(tl!("Find text"))
                             .desired_width(220.0)
                             .frame(egui::Frame::NONE);
                         let r = ui.add(edit).accessible_name(tl!("Find text"));
-                        if find.focus {
-                            r.request_focus();
-                            find.focus = false;
-                        }
                         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             step = Some(!ui.input(|i| i.modifiers.shift));
                             r.request_focus();

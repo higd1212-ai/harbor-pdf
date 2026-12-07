@@ -27,6 +27,50 @@ pub fn covers(bytes: &[u8], text: &str) -> bool {
     FontRef::new(bytes).is_ok_and(|f| text.chars().all(|c| matches!(c, '\n' | '\r') || f.charmap().map(c).is_some_and(|g| g.to_u32() != 0)))
 }
 
+/// Unshaped left-to-right text with one PDF CID per Unicode character.
+pub struct SimpleText {
+    face: &'static crate::CraftFont,
+    mappings: Vec<(String, skrifa::GlyphId)>,
+    characters: HashMap<char, (u16, f64)>,
+}
+
+impl SimpleText {
+    pub fn new(face: &'static crate::CraftFont, text: &str) -> Option<Self> {
+        let font = FontRef::new(face.bytes).ok()?;
+        let charmap = font.charmap();
+        let location = LocationRef::default();
+        let units = f64::from(font.metrics(Size::unscaled(), location).units_per_em.max(1));
+        let advances = font.glyph_metrics(Size::unscaled(), location);
+        let unique: std::collections::BTreeSet<_> = text.chars().filter(|c| !matches!(c, '\r' | '\n')).chain([' ']).collect();
+        let mut mappings = Vec::with_capacity(unique.len());
+        let mut characters = HashMap::with_capacity(unique.len());
+        for ch in unique {
+            let glyph = charmap.map(ch).filter(|glyph| glyph.to_u32() != 0)?;
+            let cid = u16::try_from(mappings.len() + 1).ok()?;
+            let em_width = f64::from(advances.advance_width(glyph)?) / units;
+            mappings.push((ch.to_string(), glyph));
+            characters.insert(ch, (cid, em_width));
+        }
+        Some(Self { face, mappings, characters })
+    }
+
+    pub fn width(&self, text: &str, size: f64) -> f64 {
+        text.chars().filter_map(|ch| self.characters.get(&ch)).map(|&(_, em)| em * size).sum()
+    }
+
+    pub fn encode(&self, text: &str) -> Option<Vec<u8>> {
+        let mut bytes = Vec::with_capacity(text.len());
+        for ch in text.chars() {
+            bytes.extend_from_slice(&self.characters.get(&ch)?.0.to_be_bytes());
+        }
+        Some(bytes)
+    }
+
+    pub fn embed(&self, doc: &mut Document, fonts: &mut Dict) -> Result<String, String> {
+        embed_mapping(doc, fonts, self.face.bytes, self.face.family, &self.mappings)
+    }
+}
+
 /// Names come from the program, never a caller's guessed family.
 pub fn names(bytes: &[u8]) -> Result<(String, String), String> {
     use skrifa::string::StringId;

@@ -75,6 +75,41 @@ fn rect(d: &Dict) -> Vec<f64> {
 }
 
 #[test]
+fn hangul_free_text_embeds_a_font_and_survives_restyling_after_reopening() {
+    if !pdfcraft_fonts::CRAFT_FONTS.iter().any(|face| face.family == "NanumGothic") {
+        return; // The bundled font input is optional for local test builds.
+    }
+    let mut doc = fixture();
+    let mut annotation = new(0, Shape::TextBox { rect: [40.0, 600.0, 220.0, 680.0], font_size: 12.0 });
+    annotation.contents = "안녕하세요 R243\n전압 2.20 V".into();
+    let index = add_annotation(&mut doc, &annotation, &meta("hangul")).expect("adds");
+    let mut doc = reopen(&doc);
+    set_font_size(&mut doc, 0, index, 14.0, &meta("hangul-restyle")).expect("restyles");
+    let doc = reopen(&doc);
+    let comments = list(&doc, 0);
+    let d = &comments[index];
+    assert_eq!(text(d, b"Contents"), annotation.contents);
+    assert!(pdfcraft_fonts::undrawn_mark(d).is_none());
+
+    let ap = doc.resolve(d.get(b"AP").unwrap());
+    let normal = doc.resolve(ap.as_dict().unwrap().get(b"N").unwrap());
+    let Object::Stream(appearance) = normal.as_ref() else { panic!("missing normal appearance") };
+    let resources = appearance.dict.get(b"Resources").and_then(Object::as_dict).unwrap();
+    let fonts = resources.get(b"Font").and_then(Object::as_dict).unwrap();
+    let font = doc.resolve(fonts.get(b"PCFull0").unwrap());
+    let top = font.as_dict().unwrap();
+    assert_eq!(top.name(b"Subtype"), Some(b"Type0".as_slice()));
+    let cmap = doc.resolve(top.get(b"ToUnicode").unwrap());
+    let Object::Stream(cmap) = cmap.as_ref() else { panic!("missing ToUnicode stream") };
+    let codes = String::from_utf8(cmap.decoded().unwrap().to_vec()).unwrap();
+    assert!(codes.contains("<C548>"));
+    assert!(codes.contains("<0052>"));
+    let page_text = ap_content(&doc, d);
+    assert!(page_text.contains("/PCFull0 14 Tf"));
+    assert_eq!(page_text.matches(" Tj").count(), 2);
+}
+
+#[test]
 fn every_tool_creates_a_drawable_comment() {
     let shapes = [
         Shape::Note { at: [100.0, 700.0], icon: NoteIcon::Comment },

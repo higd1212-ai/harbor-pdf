@@ -10,9 +10,56 @@
 //! Helvetica font with WinAnsi encoding; line breaking uses [`text_width`], an approximation of
 //! Helvetica's proportions by character class (no font program or metrics file is bundled).
 
-use pdfcraft_cos::{Dict, Object, PdfString, Stream};
+use pdfcraft_cos::{Dict, Document, Object, PdfString, Stream};
+use pdfcraft_fonts::embedding::SimpleText;
 use pdfcraft_fonts::{first_undrawable, literal, win_ansi};
 pub use pdfcraft_fonts::{helvetica_width as text_width, wrap};
+
+pub(crate) const EMBEDDED_FREE_TEXT: &[u8] = b"PCEmbeddedFreeText";
+
+fn hangul_text(text: &str) -> Option<SimpleText> {
+    if !text.chars().any(|c| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}')) {
+        return None;
+    }
+    let face = pdfcraft_fonts::CRAFT_FONTS.iter().find(|face| face.family == "NanumGothic" && face.style == "Regular")?;
+    SimpleText::new(face, text)
+}
+
+pub fn free_text_max_line_width(text: &str, size: f64) -> f64 {
+    let font = hangul_text(text);
+    text.lines()
+        .map(|line| font.as_ref().map_or_else(|| text_width(line, size), |font| font.width(line, size)))
+        .fold(0.0, f64::max)
+}
+
+pub(crate) fn can_redraw_embedded_free_text(d: &Dict) -> bool {
+    matches!(d.get(EMBEDDED_FREE_TEXT), Some(Object::Bool(true)))
+        && d.get(b"Contents").and_then(Object::as_string).and_then(|text| hangul_text(&text.to_text())).is_some()
+}
+
+pub fn free_text_wrap(text: &str, size: f64, width: f64) -> Vec<String> {
+    let font = hangul_text(text);
+    pdfcraft_fonts::wrap_with(text, size, width, |line, size| {
+        font.as_ref().map_or_else(|| text_width(line, size), |font| font.width(line, size))
+    })
+}
+
+struct FreeTextFont {
+    text: SimpleText,
+    name: String,
+    resources: Dict,
+}
+
+pub(crate) fn build_hangul_free_text(doc: &mut Document, d: &Dict) -> Option<Stream> {
+    let context = appearance_context(d)?;
+    if context.subtype != b"FreeText" || d.contains(b"PCFillSign") {
+        return None;
+    }
+    let text = hangul_text(&d.get(b"Contents")?.as_string()?.to_text())?;
+    let mut resources = Dict::new();
+    let name = text.embed(doc, &mut resources).ok()?;
+    draw_free_text(&context, AppearanceDrawing::new(&context), Some(FreeTextFont { text, name, resources }))
+}
 
 use crate::{NOTE_SIZE, Rgb, n};
 
@@ -416,7 +463,7 @@ pub fn build(d: &Dict) -> Option<Stream> {
         b"Text" => return draw_icon(&context, "Note", [1.0, 0.82, 0.0], drawing),
         b"FileAttachment" => return draw_icon(&context, "PushPin", [0.0, 0.47, 0.84], drawing),
         b"Stamp" => return draw_stamp(&context, drawing),
-        b"FreeText" => return draw_free_text(&context, drawing),
+        b"FreeText" => return draw_free_text(&context, drawing, None),
         _ => {}
     }
     let mut drawing = drawing;
@@ -893,7 +940,7 @@ fn draw_stamp(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawing) -
     Some(form(rect, c.as_bytes(), res))
 }
 
-fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawing) -> Option<Stream> {
+fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawing, font: Option<FreeTextFont>) -> Option<Stream> {
     let d = context.dict;
     let rect = context.rect;
     let stroke = context.stroke;
@@ -968,8 +1015,10 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     let pad = 2.0 + bw;
     let width = (rect[2] - rect[0] - 2.0 * pad).max(1.0);
     let q = d.int(b"Q").unwrap_or(0);
+    let name = font.as_ref().map_or("Helv", |font| font.name.as_str());
+    let measure = |line: &str, size| font.as_ref().map_or_else(|| text_width(line, size), |font| font.text.width(line, size));
     c.push_str(&format!(
-        "{} {} {} {} re W n\nBT\n/Helv {} Tf\n{}",
+        "{} {} {} {} re W n\nBT\n/{name} {} Tf\n{}",
         n(rect[0]),
         n(rect[1]),
         n(rect[2] - rect[0]),
@@ -979,23 +1028,27 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     ));
     let mut out = c.into_bytes();
     let mut y = rect[3] - pad - size * 0.9;
-    for line in wrap(&text, size, width) {
+    for line in pdfcraft_fonts::wrap_with(&text, size, width, measure) {
         if y < rect[1] - size {
             break;
         }
-        let lw = text_width(&line, size);
+        let lw = measure(&line, size);
         let x = match q {
             1 => rect[0] + pad + (width - lw) / 2.0,
             2 => rect[2] - pad - lw,
             _ => rect[0] + pad,
         };
         out.extend(format!("1 0 0 1 {} {} Tm ", n(x), n(y)).bytes());
-        out.extend(literal(&win_ansi(&line)));
+        let codes = match &font {
+            Some(font) => font.text.encode(&line)?,
+            None => win_ansi(&line),
+        };
+        out.extend(literal(&codes));
         out.extend_from_slice(b" Tj\n");
         y -= size * 1.2;
     }
     out.extend_from_slice(b"ET\n");
-    res.set(b"Font".to_vec(), helvetica_resource());
+    res.set(b"Font".to_vec(), font.map_or_else(helvetica_resource, |font| Object::Dict(font.resources)));
     let mut stream = form(full, &out, res);
     if let Some(m) = matrix {
         stream.dict.set(b"Matrix".to_vec(), Object::Array(m.iter().copied().map(Object::Real).collect()));
