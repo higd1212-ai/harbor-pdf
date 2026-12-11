@@ -23,9 +23,9 @@ fn main() {
         .set_icon_with_id("../../assets/harbor/icon.ico", "2")
         .set_manifest(windows_manifest::WINDOWS_MANIFEST)
         .set("ProductName", "PDF")
-        .set("FileDescription", "PdfCraft PDF workbench")
+        .set("FileDescription", "PDF workbench")
         .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "pdfcraft.exe")
+        .set("OriginalFilename", "GD-PDF.exe")
         .set("InternalName", "pdfcraft");
     if let Err(e) = res.compile() {
         if std::env::var_os("PDFCRAFT_REQUIRE_WINRES").is_some() {

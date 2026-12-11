@@ -67,6 +67,7 @@ impl PdfCraftApp {
             self.custom_actions.clone_from(&source.custom_actions);
         }
         self.comment_prefs.clone_from(&source.comment_prefs);
+        self.copied_drawing.clone_from(&source.copied_drawing);
         self.pinned.folders.clone_from(&source.pinned.folders);
         self.redact_defaults.clone_from(&source.redact_defaults);
         if self.reading_colors != source.reading_colors {
@@ -438,8 +439,17 @@ impl eframe::App for NativeWindows {
                 .app
                 .active
                 .and_then(|i| crate::canvas::tab_label(&window.app, i))
-                .map_or_else(|| "Harbor PDF".to_owned(), |name| format!("{name} — Harbor PDF"));
+                .map_or_else(|| "PDF".to_owned(), |name| format!("{name} — PDF"));
             let mut builder = egui::ViewportBuilder::default().with_title(title).with_inner_size([1100.0, 760.0]).with_min_inner_size([640.0, 420.0]);
+            #[cfg(target_os = "windows")]
+            {
+                static ICON: std::sync::OnceLock<Option<std::sync::Arc<egui::IconData>>> = std::sync::OnceLock::new();
+                if let Some(icon) = ICON.get_or_init(|| {
+                    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/harbor/icon.png")).ok().map(std::sync::Arc::new)
+                }) {
+                    builder = builder.with_icon(icon.clone());
+                }
+            }
             if let Some(position) = window.position.take() {
                 builder = builder.with_position(visible_position(position, ctx.pixels_per_point()));
             }

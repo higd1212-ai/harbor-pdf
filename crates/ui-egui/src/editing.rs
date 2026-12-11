@@ -157,7 +157,11 @@ impl PdfCraftApp {
                 if let Some(ctx) = &self.ctx {
                     ctx.request_repaint();
                 }
-                if matches!(edit, Edit::AddAnnotation(_) | Edit::DeleteAnnotation { .. }) {
+                let preserves_drawing_indices = matches!(&edit, Edit::MoveAnnotation { .. } | Edit::StyleAnnotation { .. })
+                    || matches!(&edit, Edit::Batch { edits, .. } if edits.iter().all(|edit| {
+                        matches!(edit, Edit::MoveAnnotation { .. } | Edit::StyleAnnotation { .. })
+                    }));
+                if !preserves_drawing_indices {
                     view.comments.selected_drawings.clear();
                 }
                 if matches!(edit, Edit::AddAnnotation(_)) {

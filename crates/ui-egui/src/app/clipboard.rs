@@ -79,7 +79,7 @@ impl PdfCraftApp {
         if copy && let Some(drawing) = self.selected_drawing(i) {
             if self.views.get(i).map(|view| view.id).is_some_and(|id| self.may_copy(id)) {
                 ctx.copy_text(drawing_clipboard_text(&drawing));
-                self.copied_drawing = Some(drawing);
+                self.copied_drawing = Some(std::sync::Arc::new(drawing));
             }
             return;
         }
@@ -93,7 +93,7 @@ impl PdfCraftApp {
             let drawing_paste = drawing_paste || paste && pastes.is_empty() && self.system_clipboard
                 && crate::os_clipboard::with(|clipboard| clipboard.get_text()).is_ok_and(|text| text == expected);
             if drawing_paste {
-                self.paste_drawing(i, drawing);
+                self.paste_drawing(i, drawing.as_ref().clone());
                 return;
             }
         }

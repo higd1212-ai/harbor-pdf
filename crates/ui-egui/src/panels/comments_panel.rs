@@ -598,7 +598,7 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::fmt(tl!("{kind} — click to show it on the page"), &[("kind", tl!(kind_label(a)))]));
     if click.clicked() {
-        let extend = ui.input(|input| input.modifiers.command) && !a.locked
+        let extend = ui.input(|input| input.modifiers.command) && !a.locked && !a.fill_sign
             && matches!(a.subtype.as_str(), "Square" | "Circle" | "Line" | "FreeText");
         view.comments.select_drawing(key, extend);
         view.comments.reply.clear();

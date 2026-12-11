@@ -258,7 +258,7 @@ fn select_input(ui: &egui::Ui, resp: &egui::Response, cx: &PageCx<'_>, view: &mu
         // leaves comments unselected.
         match owner {
             Some((a, _)) => {
-                let extend = ui.input(|input| input.modifiers.command) && !a.locked && !is_markup(&a.subtype)
+                let extend = ui.input(|input| input.modifiers.command) && !a.locked && !a.fill_sign
                     && matches!(a.subtype.as_str(), "Square" | "Circle" | "Line" | "FreeText");
                 cv.select_drawing((cx.page, a.index), extend);
                 cv.reveal = true;
