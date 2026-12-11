@@ -27,6 +27,23 @@ impl PdfCraftApp {
         false
     }
 
+    fn selected_drawing(&self, view: usize) -> Option<pdfcraft_engine::NewAnnotation> {
+        let view = self.views.get(view)?;
+        let (page, index) = view.comments.selected?;
+        self.session.get(view.id)?.drawing_copy(page, index)
+    }
+
+    fn paste_drawing(&mut self, view: usize, mut drawing: pdfcraft_engine::NewAnnotation) {
+        let Some(view) = self.views.get(view) else { return };
+        let Some(doc) = self.session.get(view.id) else { return };
+        let Some(page) = doc.info.pages.get(view.current) else { return };
+        let upper = page.view_to_user(0.0, 0.0).map(f64::from);
+        let lower = page.view_to_user(page.width, page.height).map(f64::from);
+        place_drawing(&mut drawing.shape, upper, lower);
+        drawing.page = view.current;
+        self.apply_edit(pdfcraft_engine::Edit::AddAnnotation(drawing));
+    }
+
     /// ⌘C / ⌘X / ⌘V copy, cut and paste text or images on canvas (unless a text field has focus).
     pub(super) fn clipboard_keys(&mut self, i: usize, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
@@ -51,6 +68,35 @@ impl PdfCraftApp {
         let cut = ctx.input(|input| input.events.iter().any(|e| matches!(e, egui::Event::Cut)))
             || ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::X)));
         let paste = ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::V)));
+
+        let duplicate = ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D)));
+        if duplicate && let Some(drawing) = self.selected_drawing(i) {
+            if self.views.get(i).map(|view| view.id).is_some_and(|id| self.may_copy(id)) {
+                self.paste_drawing(i, drawing);
+            }
+            return;
+        }
+        if copy && let Some(drawing) = self.selected_drawing(i) {
+            if self.views.get(i).map(|view| view.id).is_some_and(|id| self.may_copy(id)) {
+                ctx.copy_text(drawing_clipboard_text(&drawing));
+                self.copied_drawing = Some(drawing);
+            }
+            return;
+        }
+        if copy {
+            self.copied_drawing = None;
+        }
+        if (paste || !pastes.is_empty()) && let Some(drawing) = self.copied_drawing.clone() {
+            let expected = drawing_clipboard_text(&drawing);
+            let drawing_paste = ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Paste(text) if text == &expected)));
+            #[cfg(not(target_arch = "wasm32"))]
+            let drawing_paste = drawing_paste || paste && pastes.is_empty() && self.system_clipboard
+                && crate::os_clipboard::with(|clipboard| clipboard.get_text()).is_ok_and(|text| text == expected);
+            if drawing_paste {
+                self.paste_drawing(i, drawing);
+                return;
+            }
+        }
 
         if copy
             && !self.copy_selected_text(i, ctx)
@@ -151,6 +197,59 @@ impl PdfCraftApp {
             Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(50)),
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.document_copy = None,
         }
+    }
+}
+
+fn drawing_clipboard_text(drawing: &pdfcraft_engine::NewAnnotation) -> String {
+    format!("PDF drawing annotation\n{}", drawing.contents)
+}
+
+fn place_drawing(shape: &mut pdfcraft_engine::Shape, first: [f64; 2], last: [f64; 2]) {
+    use pdfcraft_engine::Shape;
+    let rect_points = |r: &[f64; 4]| [[r[0], r[1]], [r[2], r[3]]];
+    let points = match shape {
+        Shape::Rectangle { rect } | Shape::Oval { rect } | Shape::TextBox { rect, .. } => {
+            let [a, b] = rect_points(rect);
+            [a, b, a, b]
+        }
+        Shape::Line { from, to, .. } => [*from, *to, *from, *to],
+        Shape::Callout { rect, knee, point, .. } => {
+            let [a, b] = rect_points(rect);
+            [a, b, *knee, *point]
+        }
+        _ => return,
+    };
+    let offset = |axis: usize, preferred: f64| {
+        let lo = points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
+        let hi = points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
+        let min = first[axis].min(last[axis]) - lo;
+        let max = first[axis].max(last[axis]) - hi;
+        if min <= max { preferred.clamp(min, max) } else { (min + max) / 2.0 }
+    };
+    let dx = offset(0, 12.0);
+    let dy = offset(1, -12.0);
+    let shift_point = |p: &mut [f64; 2]| {
+        p[0] += dx;
+        p[1] += dy;
+    };
+    let shift_rect = |r: &mut [f64; 4]| {
+        r[0] += dx;
+        r[1] += dy;
+        r[2] += dx;
+        r[3] += dy;
+    };
+    match shape {
+        Shape::Rectangle { rect } | Shape::Oval { rect } | Shape::TextBox { rect, .. } => shift_rect(rect),
+        Shape::Line { from, to, .. } => {
+            shift_point(from);
+            shift_point(to);
+        }
+        Shape::Callout { rect, knee, point, .. } => {
+            shift_rect(rect);
+            shift_point(knee);
+            shift_point(point);
+        }
+        _ => {}
     }
 }
 

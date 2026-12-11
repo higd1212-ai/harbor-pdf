@@ -2309,3 +2309,33 @@ fn indirect_typewriter_names_keep_outer_whitespace_in_summaries() {
     check(&doc);
     check(&reopen(&doc));
 }
+
+#[test]
+fn copied_drawings_remain_editable_after_cross_document_save() {
+    let mut source = fixture();
+    let arrow = new(0, Shape::Line { from: [60.0, 707.0], to: [110.0, 680.0], start: LineEnding::None, end: LineEnding::OpenArrow });
+    let index = add_annotation(&mut source, &arrow, &meta("original-arrow")).unwrap();
+    let mut copied_arrow = drawing_copy(&source, 0, index).unwrap();
+    assert_eq!(copied_arrow, arrow);
+    copied_arrow.page = 1;
+
+    let mut callout = new(0, Shape::Callout {
+        rect: [130.0, 590.0, 275.0, 650.0], knee: [100.0, 620.0], point: [70.0, 575.0], font_size: 12.0, ending: LineEnding::OpenArrow,
+    });
+    callout.contents = "전압 확인 R243".into();
+    let index = add_annotation(&mut source, &callout, &meta("original-callout")).unwrap();
+    let mut copied_callout = drawing_copy(&source, 0, index).unwrap();
+    assert_eq!(copied_callout.shape, callout.shape);
+    copied_callout.page = 1;
+
+    let mut destination = fixture();
+    add_annotation(&mut destination, &copied_arrow, &meta("copied-arrow")).unwrap();
+    let index = add_annotation(&mut destination, &copied_callout, &meta("copied-callout")).unwrap();
+    let destination = reopen(&destination);
+    let comments = list(&destination, 1);
+    assert_eq!(text(&comments[index], b"Contents"), callout.contents);
+    assert_eq!(drawing_copy(&destination, 1, index).unwrap().shape, callout.shape);
+    if pdfcraft_fonts::CRAFT_FONTS.iter().any(|font| font.family == "NanumGothic") {
+        assert!(pdfcraft_fonts::undrawn_mark(&comments[index]).is_none());
+    }
+}

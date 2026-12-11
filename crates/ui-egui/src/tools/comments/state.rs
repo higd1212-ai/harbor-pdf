@@ -129,6 +129,7 @@ impl CommentView {
 pub struct CommentView {
     /// The selected comment: (page, index in `/Annots`).
     pub selected: Option<(usize, usize)>,
+    pub(crate) selected_drawings: Vec<(usize, usize)>,
     pub gesture: Option<Gesture>,
     /// Drawings just released: shown from their points until the page raster that includes the
     /// committed annotation arrives, so the stroke never vanishes in between (#1858).
@@ -427,6 +428,37 @@ impl PageCx<'_> {
                 resized(r, *handle, p - *from, corner_ratio(r, *aspect_ratio, shift))
             }
             _ => r,
+        }
+    }
+}
+
+impl CommentView {
+    pub(crate) fn select_drawing(&mut self, key: (usize, usize), extend: bool) {
+        if !extend {
+            self.selected_drawings.clear();
+            self.selected = Some(key);
+            return;
+        }
+        if self.selected_drawings.is_empty() && let Some(current) = self.selected {
+            self.selected_drawings.push(current);
+        }
+        if self.selected_drawings.contains(&key) {
+            self.selected_drawings.retain(|&item| item != key);
+            self.selected = self.selected_drawings.last().copied();
+        } else {
+            self.selected_drawings.push(key);
+            self.selected = Some(key);
+        }
+    }
+
+    pub(crate) fn move_drawings(&self, page: usize, index: usize, dx: f64, dy: f64) -> Edit {
+        if self.selected_drawings.len() < 2 || !self.selected_drawings.contains(&(page, index)) {
+            return Edit::MoveAnnotation { page, index, dx, dy };
+        }
+        Edit::Batch {
+            label: "Move selected comments".into(),
+            edits: self.selected_drawings.iter().filter(|(p, _)| *p == page)
+                .map(|&(page, index)| Edit::MoveAnnotation { page, index, dx, dy }).collect(),
         }
     }
 }

@@ -102,6 +102,31 @@ pub fn deletable(doc: &Document, page: usize, index: usize) -> Result<(), AnnotE
     Ok(())
 }
 
+/// Compute the safe sequential indices for deleting multiple comments.
+pub fn deletion_plan(doc: &Document, targets: &[(usize, usize)]) -> Result<Vec<(usize, usize)>, AnnotError> {
+    let mut pages = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+    for &(page, index) in targets {
+        deletable(doc, page, index)?;
+        pages.entry(page).or_default().push(index);
+    }
+    let mut plan = Vec::new();
+    for (page, mut indices) in pages {
+        let list = annots(doc, page_ref(doc, page)?);
+        let mut live: Vec<_> = list.into_iter().enumerate().collect();
+        indices.sort_unstable();
+        indices.dedup();
+        for original in indices {
+            let Some(index) = live.iter().position(|(i, _)| *i == original) else { continue };
+            let Some((_, target)) = live.get(index) else { continue };
+            let entries: Vec<_> = live.iter().map(|(_, entry)| entry.clone()).collect();
+            let doomed = with_replies_and_popups(doc, &entries, seed(target));
+            live.retain(|(i, entry)| *i != original && !goes_with(entry, &doomed));
+            plan.push((page, index));
+        }
+    }
+    Ok(plan)
+}
+
 /// Take the annotation at `(page, index)` out of its page with its pop-up and replies, as
 /// [`delete_annotation`] does but whatever their locks: for drawing the page beneath it on a
 /// copy of the document (a stamp or signature being dragged), which changes nothing.

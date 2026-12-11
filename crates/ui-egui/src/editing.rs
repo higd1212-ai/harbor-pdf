@@ -157,6 +157,9 @@ impl PdfCraftApp {
                 if let Some(ctx) = &self.ctx {
                     ctx.request_repaint();
                 }
+                if matches!(edit, Edit::AddAnnotation(_) | Edit::DeleteAnnotation { .. }) {
+                    view.comments.selected_drawings.clear();
+                }
                 if matches!(edit, Edit::AddAnnotation(_)) {
                     // A released drawing's raster can come now: it will have the annotation.
                     view.comments.drawings_committed();
@@ -342,6 +345,7 @@ impl PdfCraftApp {
                 }
                 if let Some(view) = self.views.get_mut(i) {
                     view.comments.selected = None;
+                    view.comments.selected_drawings.clear();
                     view.comments.history_stepped();
                 }
                 let label = crate::i18n::edit_label(&label);

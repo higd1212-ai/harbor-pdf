@@ -255,8 +255,8 @@ Every asset PdfCraft includes, bundles or uses to build its published material, 
 | `assets/icons/subscript.svg` | Lucide icon "subscript" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/subscript.svg) | UI icon, embedded via crates/ui-egui/src/icon_data.rs |
 | `assets/icons/pilcrow.svg` | Lucide icon "pilcrow" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/pilcrow.svg) | UI icon, embedded via crates/ui-egui/src/icon_data.rs |
 | `assets/icons/move-horizontal.svg` | Lucide icon "move-horizontal" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/move-horizontal.svg) | UI icon, embedded via crates/ui-egui/src/icon_data.rs |
-| `assets/harbor/icon.png` | Harbor geometric H icon | durtyrobbin | MIT OR Apache-2.0 | Contributor-original | Harbor application identity |
-| `assets/harbor/icon.ico` | Harbor geometric H icon | durtyrobbin | MIT OR Apache-2.0 | Contributor-original | Harbor application identity |
+| `assets/harbor/icon.png` | PDF lettering icon | higd1212-ai | MIT OR Apache-2.0 | Contributor-original | Harbor application identity |
+| `assets/harbor/icon.ico` | PDF lettering icon | higd1212-ai | MIT OR Apache-2.0 | Contributor-original | Harbor application identity |
 
 ## Compiled in through dependencies (6)
 

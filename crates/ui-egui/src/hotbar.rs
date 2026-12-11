@@ -29,7 +29,7 @@ impl Default for Hotbar {
     /// Create a default vertical floating hotbar positioned in the document margin.
     fn default() -> Self {
         Self {
-            tools: Vec::new(),
+            tools: ["comment.square", "comment.arrow", "comment.callout", "comment.hide_all"].map(str::to_owned).into(),
             position: [0.0, 0.0],
             vertical: true,
             button_size: 32.0,

@@ -2,7 +2,7 @@ use super::create::finite;
 use super::draw::set_appearance;
 use super::lookup::{annot_dict, annot_ref, annotation_flags, annots, drawn_upright, is_fill_sign, page_ref, page_refs};
 use super::modify::{fillable, touch, unlocked};
-use super::types::{FLAG_LOCKED, LineEnding, Meta, NoteIcon, Rgb};
+use super::types::{FLAG_LOCKED, LineEnding, Meta, NewAnnotation, NoteIcon, Rgb, Shape, Style};
 use super::{AnnotError, Dict, Document, ObjRef, Object, PdfString, appearance};
 
 // ── reading ─────────────────────────────────────────────────────────────────────────────────
@@ -251,6 +251,53 @@ pub fn props(doc: &Document, page: usize, index: usize) -> Option<Props> {
         subtype,
         endings: line_endings_of(d),
     })
+}
+
+/// Read the editable shape and appearance of a drawing for clipboard duplication.
+pub fn drawing_copy(doc: &Document, page: usize, index: usize) -> Option<NewAnnotation> {
+    let entry = annots(doc, page_ref(doc, page).ok()?).get(index).cloned()?;
+    let object = doc.resolve(&entry);
+    let d = object.as_dict()?;
+    let properties = props(doc, page, index)?;
+    let numbers = |key: &[u8]| {
+        let values = d.get(key)?.as_array()?;
+        if values.len() > 6 {
+            return None;
+        }
+        values.iter().map(|value| value.as_f64().filter(|n| n.is_finite())).collect::<Option<Vec<_>>>()
+    };
+    let rect = || -> Option<[f64; 4]> { numbers(b"Rect")?.try_into().ok() };
+    let ending = |index| properties.endings.as_ref().and_then(|ends| ends.get(index).copied()).unwrap_or(LineEnding::None);
+    let shape = match properties.subtype.as_str() {
+        "Square" => Shape::Rectangle { rect: rect()? },
+        "Circle" => Shape::Oval { rect: rect()? },
+        "Line" if d.name(b"IT") != Some(b"LineDimension") => {
+            let [x0, y0, x1, y1]: [f64; 4] = numbers(b"L")?.try_into().ok()?;
+            Shape::Line { from: [x0, y0], to: [x1, y1], start: ending(0), end: ending(1) }
+        }
+        "FreeText" if d.name(b"IT") == Some(b"FreeTextCallout") => {
+            let [x0, y0, x1, y1] = rect()?;
+            let margins = if d.contains(b"RD") { numbers(b"RD")?.try_into().ok()? } else { [0.0; 4] };
+            let leader = numbers(b"CL")?;
+            let [x, y, knee_x, knee_y, ..] = leader.as_slice() else { return None };
+            let [left, bottom, right, top] = margins;
+            Shape::Callout {
+                rect: [x0 + left, y0 + bottom, x1 - right, y1 - top],
+                knee: [*knee_x, *knee_y],
+                point: [*x, *y],
+                font_size: properties.font_size?,
+                ending: ending(0),
+            }
+        }
+        "FreeText" if !is_fill_sign(doc, d) => Shape::TextBox { rect: rect()?, font_size: properties.font_size? },
+        _ => return None,
+    };
+    let mut style = Style::default_for(&shape);
+    style.color = properties.color.unwrap_or(style.color);
+    style.opacity = properties.opacity;
+    style.width = properties.width.unwrap_or(style.width);
+    style.fill = properties.fill;
+    Some(NewAnnotation { page, shape, style, contents: text_value(doc, d, b"Contents").unwrap_or_default(), author: properties.author })
 }
 
 /// A shape’s `/IC` or FreeText `/C` as RGB. Grey and CMYK fills are converted.

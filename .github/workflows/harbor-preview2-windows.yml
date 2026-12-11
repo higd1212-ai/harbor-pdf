@@ -1,7 +1,7 @@
-name: Build Harbor PDF Windows test version
+name: Build GD PDF Windows portable
 on:
   push:
-    branches: [harbor-preview2-test]
+    branches: [feat/gd-pdf-review]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
       CRAFT_I18N_REQUIRED: '1'
       PDFCRAFT_REQUIRE_WINRES: '1'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
-      PDFCRAFT_BUILD_LABEL: ctrl-f.korean
+      PDFCRAFT_BUILD_LABEL: gd-pdf.review
     steps:
       - name: Check out Harbor
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -50,8 +50,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +stable test --release --locked -p pdfcraft-annot hangul_free_text_embeds_a_font_and_survives_restyling_after_reopening
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable test --release --locked -p pdfcraft-annot copied_drawings_remain_editable_after_cross_document_save
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path portable | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/pdfcraft.exe portable/Harbor-PDF.exe
+          Copy-Item target/x86_64-pc-windows-msvc/release/pdfcraft.exe portable/GD-PDF.exe
           Set-Content portable/portable.txt 'Harbor PDF portable mode'
           Copy-Item LICENSE-APACHE,LICENSE-MIT,NOTICE portable/
           Copy-Item assets/app-icon/LICENSE-document.txt,ATTRIBUTION.md portable/
@@ -61,14 +63,14 @@ jobs:
             Copy-Item -LiteralPath $ofl.FullName -Destination (Join-Path 'portable/font-licenses' "OFL-$($ofl.Directory.Name).txt")
           }
           Copy-Item assets/fonts/OFL-*.txt portable/font-licenses/
-          Set-Content portable/BUILD-NOTES.txt 'Unofficial Harbor PDF Preview 2 test build. Changes: Ctrl+F selects the search term, and PDF FreeText annotations embed a Korean font. Source: https://github.com/higd1212-ai/harbor-pdf/tree/harbor-preview2-test'
+          Set-Content portable/BUILD-NOTES.txt 'GD PDF portable review build. Source: https://github.com/higd1212-ai/harbor-pdf/tree/feat/gd-pdf-review'
           $models = Join-Path $PWD 'portable/models'
           cargo +stable xtask models $models
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload portable build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: harbor-pdf-preview2-windows-x64-portable
+          name: gd-pdf-windows-x64-portable
           path: portable/
           if-no-files-found: error
           retention-days: 7

@@ -201,7 +201,9 @@ fn select_input(ui: &egui::Ui, resp: &egui::Response, cx: &PageCx<'_>, view: &mu
                 consumed = true;
             }
             CommentPart::Body if !is_markup(&a.subtype) => {
-                cv.selected = Some((cx.page, a.index));
+                if !cv.selected_drawings.contains(&(cx.page, a.index)) {
+                    cv.select_drawing((cx.page, a.index), false);
+                }
                 cv.reveal = true;
                 if cx.allowed {
                     cv.gesture = Some(Gesture::Move { page: cx.page, index: a.index, from: o });
@@ -223,7 +225,7 @@ fn select_input(ui: &egui::Ui, resp: &egui::Response, cx: &PageCx<'_>, view: &mu
                 let (a, b) = (cx.to_user(from), cx.to_user(p));
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                 if from.distance(p) >= 2.0 {
-                    view.pending_edit = Some(Edit::MoveAnnotation { page, index, dx, dy });
+                    view.pending_edit = Some(cv.move_drawings(page, index, dx, dy));
                 }
             }
             Some(Gesture::Resize { page, index, handle, from, aspect_ratio }) if page == cx.page => {
@@ -256,11 +258,16 @@ fn select_input(ui: &egui::Ui, resp: &egui::Response, cx: &PageCx<'_>, view: &mu
         // leaves comments unselected.
         match owner {
             Some((a, _)) => {
-                cv.selected = Some((cx.page, a.index));
+                let extend = ui.input(|input| input.modifiers.command) && !a.locked && !is_markup(&a.subtype)
+                    && matches!(a.subtype.as_str(), "Square" | "Circle" | "Line" | "FreeText");
+                cv.select_drawing((cx.page, a.index), extend);
                 cv.reveal = true;
                 consumed = true;
             }
-            None => cv.selected = None,
+            None => {
+                cv.selected = None;
+                cv.selected_drawings.clear();
+            }
         }
     }
     if resp.double_clicked()
@@ -587,11 +594,13 @@ pub(crate) fn keys(ctx: &egui::Context, view: &mut DocView, tool: &mut QuickTool
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         // One step back per press: cancel the gesture, then deselect, then drop the tool.
         let cancelled = cv.gesture.take().is_some() || cv.selected.take().is_some();
+        cv.selected_drawings.clear();
         if !cancelled && matches!(tool, QuickTool::Comment(_)) {
             *tool = QuickTool::Select;
         }
     }
     if allowed
+        && cv.selected_drawings.len() < 2
         && let Some((page, index)) = cv.selected
         && ctx.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
     {
@@ -653,6 +662,6 @@ pub(crate) fn nudge_keys(ctx: &egui::Context, view: &mut DocView, info: &DocInfo
     let (a, b) = (user(xf.rect.center()), user(xf.rect.center() + step));
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     if dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) {
-        view.pending_edit = Some(Edit::MoveAnnotation { page, index, dx, dy });
+        view.pending_edit = Some(cv.move_drawings(page, index, dx, dy));
     }
 }

@@ -42,7 +42,7 @@ impl PdfCraftApp {
         let mark = if dirty { " •" } else { "" };
         let titled = |name: Option<String>| {
             name.or_else(|| self.combine_showing().then(|| tl!("Combine files").to_owned()))
-                .map_or_else(|| "Harbor PDF".to_owned(), |name| format!("{name}{mark} — Harbor PDF"))
+                .map_or_else(|| "PDF".to_owned(), |name| format!("{name}{mark} — PDF"))
         };
         let title = titled(self.active.and_then(|i| crate::canvas::tab_label(self, i)));
         // The web page's title is what an embedding host reads to tell which file opened, so it
@@ -232,6 +232,7 @@ impl PdfCraftApp {
             page_clipboard: None,
             grid_drop: None,
             last_snapshot: None,
+            copied_drawing: None,
             last_copied_image: None,
             last_copied_file: None,
             system_clipboard: true,

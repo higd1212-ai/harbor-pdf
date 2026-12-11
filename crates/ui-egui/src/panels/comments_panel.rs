@@ -218,6 +218,52 @@ pub(crate) fn show(
     if roots.is_empty() {
         ui.label(egui::RichText::new(tl!("No comments match.")).color(t.text_muted));
     }
+    if !roots.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            let previous = ui.button("Previous comment").clicked();
+            let next = ui.button("Next comment").clicked();
+            if previous || next {
+                let current = roots.iter().position(|a| view.comments.selected == Some((a.page, a.index)));
+                let target = match (current, previous) {
+                    (Some(0) | None, true) => roots.len() - 1,
+                    (Some(index), true) => index - 1,
+                    (Some(index), false) => (index + 1) % roots.len(),
+                    (None, false) => 0,
+                };
+                if let Some(a) = roots.get(target) {
+                    view.comments.select_drawing((a.page, a.index), false);
+                    view.comments.reveal = true;
+                    let rotation = info.pages.get(a.page).map_or(0, |page| page.rotation);
+                    *nav = Some(Nav::Flash(a.page, a.shown_rect(rotation)));
+                }
+            }
+            let mut targets = view.comments.selected_drawings.clone();
+            if targets.is_empty() {
+                targets.extend(view.comments.selected);
+            }
+            targets.retain(|&(page, index)| {
+                doc.drawing_copy(page, index).is_some() && doc.comment_props(page, index).is_some_and(|p| p.restylable && !p.locked)
+            });
+            if allowed && !targets.is_empty() {
+                for (label, color) in [("Correction (red)", [0.80, 0.10, 0.16]), ("Check (blue)", [0.08, 0.34, 0.79])] {
+                    if ui.button(label).clicked() {
+                        edit = Some(Edit::Batch {
+                            label: label.into(),
+                            edits: targets.iter().map(|&(page, index)| Edit::StyleAnnotation {
+                                page, index, color: Some(color), opacity: None, width: None, endings: None,
+                            }).collect(),
+                        });
+                    }
+                }
+                if targets.len() > 1 && ui.button("Delete selected comments").clicked()
+                    && let Some(batch) = doc.delete_drawings(&targets) {
+                    edit = Some(batch);
+                    view.comments.selected = None;
+                    view.comments.selected_drawings.clear();
+                }
+            }
+        });
+    }
     // Group headers follow the sort key (no headers when sorted by date).
     // `lang` is copied up front so the closure below never borrows `ui`.
     let group_of = |a: &Annotation| -> Option<String> {
@@ -393,7 +439,8 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
     let marked = is_marked(thread);
     let replies: Vec<&&Annotation> = thread.iter().filter(|r| r.state.is_none()).collect();
     let editing = view.comments.editing.as_ref().is_some_and(|(p, i, _)| (*p, *i) == key);
-    let fill = if selected { t.hover.gamma_multiply(0.7) } else { Color32::TRANSPARENT };
+    let multi_selected = view.comments.selected_drawings.contains(&key);
+    let fill = if selected || multi_selected { t.hover.gamma_multiply(0.7) } else { Color32::TRANSPARENT };
     let mut open_menu = false;
     let mut more_rect = None;
     let frame = egui::Frame::NONE
@@ -551,7 +598,9 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::fmt(tl!("{kind} — click to show it on the page"), &[("kind", tl!(kind_label(a)))]));
     if click.clicked() {
-        view.comments.selected = Some(key);
+        let extend = ui.input(|input| input.modifiers.command) && !a.locked
+            && matches!(a.subtype.as_str(), "Square" | "Circle" | "Line" | "FreeText");
+        view.comments.select_drawing(key, extend);
         view.comments.reply.clear();
         *nav = Some(Nav::Flash(a.page, a.shown_rect(rotation)));
     }

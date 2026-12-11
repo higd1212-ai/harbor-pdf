@@ -548,6 +548,21 @@ impl Document {
         self.editor.as_ref().and_then(|e| pdfcraft_annot::props(&e.cos, page, index))
     }
 
+    /// Copyable drawing geometry and text, with no references to the source document.
+    pub fn drawing_copy(&self, page: usize, index: usize) -> Option<pdfcraft_annot::NewAnnotation> {
+        self.editor.as_ref().and_then(|editor| pdfcraft_annot::drawing_copy(&editor.cos, page, index))
+    }
+
+    /// Prepare a single undoable deletion of the selected annotations.
+    pub fn delete_drawings(&self, targets: &[(usize, usize)]) -> Option<Edit> {
+        let editor = self.editor.as_ref()?;
+        let plan = pdfcraft_annot::deletion_plan(&editor.cos, targets).ok()?;
+        Some(Edit::Batch {
+            label: "Delete selected comments".into(),
+            edits: plan.into_iter().map(|(page, index)| Edit::DeleteAnnotation { page, index }).collect(),
+        })
+    }
+
     /// A form field's Appearance-tab look (borders, colours, font).
     pub fn field_look(&self, name: &str) -> Option<pdfcraft_forms::Look> {
         let e = self.editor.as_ref()?;
