@@ -33,14 +33,15 @@ impl PdfCraftApp {
         self.session.get(view.id)?.drawing_copy(page, index)
     }
 
-    fn paste_drawing(&mut self, view: usize, mut drawing: pdfcraft_engine::NewAnnotation) {
+    fn paste_drawing(&mut self, view: usize, target_page: Option<usize>, mut drawing: pdfcraft_engine::NewAnnotation) {
         let Some(view) = self.views.get(view) else { return };
         let Some(doc) = self.session.get(view.id) else { return };
-        let Some(page) = doc.info.pages.get(view.current) else { return };
+        let target_page = target_page.unwrap_or(view.current);
+        let Some(page) = doc.info.pages.get(target_page) else { return };
         let upper = page.view_to_user(0.0, 0.0).map(f64::from);
         let lower = page.view_to_user(page.width, page.height).map(f64::from);
         place_drawing(&mut drawing.shape, upper, lower);
-        drawing.page = view.current;
+        drawing.page = target_page;
         self.apply_edit(pdfcraft_engine::Edit::AddAnnotation(drawing));
     }
 
@@ -63,6 +64,18 @@ impl PdfCraftApp {
             self.receive_pastes(i, pastes, false);
             return;
         }
+        if self.views.get(i).is_some_and(|view| view.comments.selected_drawings.len() > 1)
+            && ctx.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
+        {
+            let view = &self.views[i];
+            let edit = self.session.get(view.id).filter(|doc| doc.allows_annotation())
+                .and_then(|doc| doc.delete_drawings(&view.comments.selected_drawings));
+            if let Some(edit) = edit {
+                self.views[i].comments.selected = None;
+                self.apply_edit(edit);
+            }
+            return;
+        }
         let copy = ctx.input(|input| input.events.iter().any(|e| matches!(e, egui::Event::Copy)))
             || ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::C)));
         let cut = ctx.input(|input| input.events.iter().any(|e| matches!(e, egui::Event::Cut)))
@@ -72,7 +85,7 @@ impl PdfCraftApp {
         let duplicate = ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D)));
         if duplicate && let Some(drawing) = self.selected_drawing(i) {
             if self.views.get(i).map(|view| view.id).is_some_and(|id| self.may_copy(id)) {
-                self.paste_drawing(i, drawing);
+                self.paste_drawing(i, Some(drawing.page), drawing);
             }
             return;
         }
@@ -93,7 +106,7 @@ impl PdfCraftApp {
             let drawing_paste = drawing_paste || paste && pastes.is_empty() && self.system_clipboard
                 && crate::os_clipboard::with(|clipboard| clipboard.get_text()).is_ok_and(|text| text == expected);
             if drawing_paste {
-                self.paste_drawing(i, drawing.as_ref().clone());
+                self.paste_drawing(i, None, drawing.as_ref().clone());
                 return;
             }
         }
